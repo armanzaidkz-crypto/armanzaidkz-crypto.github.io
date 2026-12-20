@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2048</title>
+  <link rel="icon" href="data:,">
+<style>
+:root {
+  --page: #f3f1ea;
+  --ink: #1f2430;
+  --muted: #5f6675;
+  --slate: #2a3142;
+  --board: #cfcbbd;
+  --square: #dedacd;
+  --board-size: min(100%, 460px, max(260px, 100vh - 300px));
+  --slide: 110ms;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 16px/1.4 "Segoe UI", system-ui, sans-serif;
+}
+
+main {
+  width: min(100% - 32px, 460px);
+  margin: 0 auto;
+  padding: 28px 0;
+}
+
+/* ---- heading and scores ---- */
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+h1 {
+  margin: 0;
+  font-size: 56px;
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+dl { display: flex; gap: 24px; margin: 0; text-align: right; }
+dt { color: var(--muted); font-size: 14px; }
+dd {
+  margin: 0;
+  min-width: 2ch;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.intro {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin: 14px 0 18px;
+}
+.intro p { margin: 0; color: var(--muted); }
+
+button {
+  border: 0;
+  border-radius: 8px;
+  padding: 9px 16px;
+  background: var(--slate);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+button:hover { background: #3b455c; }
+button:focus-visible { outline: 3px solid #1b66c9; outline-offset: 2px; }
+
+/* ---- board ---- */
+
+#board {
+  position: relative;
+  width: var(--board-size);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  container-type: inline-size;
+  border-radius: 12px;
+  background: var(--board);
+  overflow: hidden;
+}
+#squares, #tiles { position: absolute; inset: 2.6cqw; }
+#squares {
+  display: grid;
+  grid-template: repeat(4, 1fr) / repeat(4, 1fr);
+  gap: 2.6cqw;
+}
+#squares i { border-radius: 8px; background: var(--square); }
+
+/* A tile is placed by its row (--r) and column (--c). Its inner box carries
+   the colour, so growing and popping do not disturb the sliding. */
+.tile {
+  position: absolute;
+  width: calc((100% - 3 * 2.6cqw) / 4);
+  height: calc((100% - 3 * 2.6cqw) / 4);
+  transform: translate(calc(var(--c) * (100% + 2.6cqw)),
+                       calc(var(--r) * (100% + 2.6cqw)));
+  transition: transform var(--slide) ease-out;
+}
+.tile b {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  background: #14161d;            /* anything above 2048 */
+  color: #fff;
+  font-size: 10.5cqw;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.tile b.digits-3 { font-size: 9cqw; }
+.tile b.digits-4 { font-size: 7.4cqw; }
+.tile b.digits-5 { font-size: 6cqw; }
+.tile b.digits-6 { font-size: 5cqw; }
+
+/* Pale to deep as tiles grow; 2048 itself is the only gold one. */
+.tile .v2    { background: #fbfaf6; color: var(--ink); }
+.tile .v4    { background: #e6f0e4; color: var(--ink); }
+.tile .v8    { background: #bfe0cb; color: var(--ink); }
+.tile .v16   { background: #8accb6; color: var(--ink); }
+.tile .v32   { background: #4fb3a5; color: var(--ink); }
+.tile .v64   { background: #1f7f86; }
+.tile .v128  { background: #1d6793; }
+.tile .v256  { background: #2a4f9c; }
+.tile .v512  { background: #463c97; }
+.tile .v1024 { background: #6a2c85; }
+.tile .v2048 { background: #f5b921; color: var(--ink); }
+
+.added b  { animation: appear 140ms ease-out; }
+.merged b { animation: pop 160ms ease-out; }
+@keyframes appear { from { transform: scale(0.3); opacity: 0; } }
+@keyframes pop { 50% { transform: scale(1.12); } }
+
+/* ---- win / game over ---- */
+
+#result {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: center;
+  background: rgb(243 241 234 / 0.4);
+  text-align: center;
+  animation: fade 250ms 150ms ease-out backwards;
+}
+#result strong { display: block; font-size: 34px; line-height: 1.2; }
+#result .band { padding: 18px 16px 22px; background: var(--page); }
+#result p { margin: 0 0 14px; }
+#result button + button { margin-left: 6px; }
+@keyframes fade { from { opacity: 0; } }
+
+/* ---- keys ---- */
+
+.keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 18px;
+}
+.keys button {
+  padding: 8px 4px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 400;
+}
+.keys button:hover { background: #e6e3d8; }
+kbd {
+  display: inline-block;
+  min-width: 28px;
+  margin-right: 4px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--board), 0 2px 0 1px var(--board);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+}
+
+@media (max-width: 420px) {
+  h1 { font-size: 44px; }
+  .keys { grid-template-columns: repeat(2, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --slide: 0ms; }
+  .tile b, #result { animation: none !important; }
+}
+</style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>2048</h1>
+      <dl>
+        <div><dt>Score</dt><dd id="score">0</dd></div>
+        <div><dt>Best</dt><dd id="best">0</dd></div>
+      </dl>
+    </header>
+
+    <div class="intro">
+      <p>Join equal tiles until one reaches 2048.</p>
+      <button id="new" type="button">New game</button>
+    </div>
+
+    <div id="board">
+      <div id="squares" aria-hidden="true">
+        <i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i>
+        <i></i><i></i><i></i><i></i>
+      </div>
+      <div id="tiles" role="img" aria-label="Game board"></div>
+      <div id="result" role="status" hidden>
+        <div class="band">
+          <strong id="result-title"></strong>
+          <p id="result-text"></p>
+          <button id="continue" type="button">Keep playing</button>
+          <button id="again" type="button">New game</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="keys">
+      <button type="button" data-move="up"><kbd>W</kbd> Up</button>
+      <button type="button" data-move="left"><kbd>A</kbd> Left</button>
+      <button type="button" data-move="down"><kbd>S</kbd> Down</button>
+      <button type="button" data-move="right"><kbd>D</kbd> Right</button>
+    </div>
+  </main>
+<script>
+// The rules of 2048, and the drawing of the board. Everything runs in this
+// page; the rules are a direct port of game.py from the Python version.
+
+// ---- rules ----------------------------------------------------------
+
+const SIZE = 4;
+const GOAL = 2048;
+const N = [...Array(SIZE).keys()];
+const BACK = [...N].reverse();
+
+// For each direction: the four lines of squares that slide, each listed
+// starting from the edge the tiles move towards. With the squares in that
+// order, every direction follows the same rule: "slide to the front".
+const LINES = {
+  left:  N.map((r) => N.map((c) => [r, c])),
+  right: N.map((r) => BACK.map((c) => [r, c])),
+  up:    N.map((c) => N.map((r) => [r, c])),
+  down:  N.map((c) => BACK.map((r) => [r, c])),
+};
+
+// Slides one line to the front and merges equal neighbours. A tile merges at
+// most once per move, so [2, 2, 2, 2] becomes [4, 4, 0, 0], not [8, 0, 0, 0].
+// `targets` holds, for each old position, where its tile went (null if empty).
+function slide(line) {
+  const result = [];
+  const targets = [];
+  let canMerge = false;       // may the last tile in `result` still merge?
+  for (const value of line) {
+    if (value === 0) {
+      targets.push(null);
+      continue;
+    }
+    if (canMerge && result[result.length - 1] === value) {
+      result[result.length - 1] *= 2;
+      canMerge = false;
+    } else {
+      result.push(value);
+      canMerge = true;
+    }
+    targets.push(result.length - 1);
+  }
+  while (result.length < line.length) result.push(0);
+  return [result, targets];
+}
+
+const emptyBoard = () => N.map(() => N.map(() => 0));
+
+class Game {
+  constructor(saved) {
+    this.board = saved ? saved.board : emptyBoard();
+    this.score = saved ? saved.score : 0;
+    this.keepGoing = saved ? saved.keepGoing : false;   // went on after 2048
+    if (!saved) {
+      this.addTile();
+      this.addTile();
+    }
+  }
+
+  get status() {
+    if (!this.keepGoing && this.board.flat().some((v) => v >= GOAL)) return "won";
+    return this.canMove() ? "playing" : "lost";
+  }
+
+  // Moves all tiles. Returns the details needed to animate the move, or null
+  // if nothing moved.
+  move(direction) {
+    if (this.status !== "playing") return null;
+    const board = emptyBoard();
+    const moves = [];
+    const merged = [];
+    let gained = 0;
+    for (const squares of LINES[direction]) {
+      const [line, targets] = slide(squares.map(([r, c]) => this.board[r][c]));
+      squares.forEach(([r, c], i) => { board[r][c] = line[i]; });
+      targets.forEach((target, source) => {
+        if (target !== null) moves.push({ from: squares[source], to: squares[target] });
+      });
+      squares.forEach((square, i) => {
+        if (targets.filter((target) => target === i).length === 2) {
+          merged.push(square);
+          gained += line[i];
+        }
+      });
+    }
+    if (String(board) === String(this.board)) return null;  // adds no tile
+    this.board = board;
+    this.score += gained;
+    return { moves, merged, gained, added: this.addTile() };
+  }
+
+  // Puts a 2 (nine times in ten) or a 4 on a random empty square.
+  addTile() {
+    const empty = N.flatMap((r) => N.map((c) => [r, c])).filter(([r, c]) => !this.board[r][c]);
+    const [r, c] = empty[Math.floor(Math.random() * empty.length)];
+    this.board[r][c] = Math.random() < 0.1 ? 4 : 2;
+    return [r, c];
+  }
+
+  canMove() {
+    return N.some((r) => N.some((c) => {
+      const value = this.board[r][c];
+      return value === 0 ||
+        (c + 1 < SIZE && this.board[r][c + 1] === value) ||
+        (r + 1 < SIZE && this.board[r + 1][c] === value);
+    }));
+  }
+}
+
+// ---- page -----------------------------------------------------------
+
+const KEYS = { w: "up", a: "left", s: "down", d: "right" };
+const SLIDE_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 110;
+
+const $ = (id) => document.getElementById(id);
+const tiles = $("tiles");
+let best = 0;
+try { best = Number(localStorage.getItem("best2048")) || 0; } catch { /* storage is off */ }
+
+// ---- drawing --------------------------------------------------------
+
+let finishSlide = null;     // set while tiles are sliding
+
+function place(tile, [row, column]) {
+  tile.style.setProperty("--r", row);
+  tile.style.setProperty("--c", column);
+  tile.dataset.square = `${row},${column}`;
+}
+
+function drawBoard(board, change) {
+  const has = (list, r, c) => list.some(([y, x]) => y === r && x === c);
+  tiles.replaceChildren();
+  board.forEach((row, r) => row.forEach((value, c) => {
+    if (!value) return;
+    const tile = document.createElement("div");
+    const face = document.createElement("b");
+    tile.className = "tile";
+    if (change && has(change.merged, r, c)) tile.classList.add("merged");
+    if (change && has([change.added], r, c)) tile.classList.add("added");
+    face.className = `v${value} digits-${String(value).length}`;
+    face.textContent = value;
+    tile.append(face);
+    place(tile, [r, c]);
+    tiles.append(tile);
+  }));
+  tiles.setAttribute("aria-label", "Board, row by row: " +
+    board.map((row) => row.map((v) => v || "empty").join(", ")).join("; "));
+}
+
+function drawResult({ status, score }) {
+  const hidden = status === "playing";
+  $("result").hidden = hidden;
+  if (hidden) return;
+  const won = status === "won";
+  $("result-title").textContent = won ? "You made 2048!" : "Game over";
+  $("result-text").textContent = won
+    ? `Your score is ${score}. You can go on for a higher one.`
+    : `No moves are left. Your score is ${score}.`;
+  $("continue").hidden = !won;
+  $(won ? "continue" : "again").focus();
+}
+
+function show(state) {
+  if (finishSlide) finishSlide();       // a quick next move: skip to the end
+
+  best = Math.max(best, state.score);
+  try { localStorage.setItem("best2048", best); } catch { /* storage is off */ }
+  $("score").textContent = state.score;
+  $("best").textContent = best;
+
+  const finish = () => {
+    clearTimeout(timer);
+    finishSlide = null;
+    drawBoard(state.board, state.change);
+    drawResult(state);
+  };
+  let timer;
+  if (!state.change) return finish();
+
+  // Slide the tiles on screen first, then draw the new board in their place.
+  const onScreen = new Map([...tiles.children].map((t) => [t.dataset.square, t]));
+  for (const { from, to } of state.change.moves) {
+    const tile = onScreen.get(from.join());
+    if (tile) place(tile, to);
+  }
+  finishSlide = finish;
+  timer = setTimeout(finish, SLIDE_MS);
+}
+
+// ---- playing --------------------------------------------------------
+
+// The current game is kept in the browser, so a reload does not lose it.
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("game2048"));
+    return new Game(saved);
+  } catch {
+    return new Game();
+  }
+}
+
+function update(change = null) {
+  try {
+    localStorage.setItem("game2048", JSON.stringify(game));
+  } catch { /* storage is off */ }
+  show({ board: game.board, score: game.score, status: game.status, change });
+}
+
+function move(direction) {
+  const change = game.move(direction);
+  if (change) update(change);           // a key that moves nothing needs no redraw
+}
+
+function newGame() {
+  game = new Game();
+  update();
+}
+
+let game = load();
+
+// ---- controls -------------------------------------------------------
+
+addEventListener("keydown", (event) => {
+  // Leave shortcuts such as Ctrl+S alone, and count a held key once.
+  if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+  const direction = KEYS[event.key.toLowerCase()];
+  if (direction) move(direction);
+});
+for (const button of document.querySelectorAll("[data-move]")) {
+  button.addEventListener("click", () => move(button.dataset.move));
+}
+$("new").addEventListener("click", newGame);
+$("again").addEventListener("click", newGame);
+$("continue").addEventListener("click", () => {
+  game.keepGoing = true;
+  update();
+});
+
+update();
+</script>
+</body>
+</html>
